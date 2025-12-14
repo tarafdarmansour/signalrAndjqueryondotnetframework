@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SignalR با jQuery - احراز هویت</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="/Scripts/jquery.signalR-2.4.1.min.js"></script>
+    <script src="/signalr/hubs"></script>
+    <script>
+        // Check if SignalR loaded correctly
+        $(document).ready(function() {
+            if (typeof $.hubConnection === 'undefined') {
+                console.error('SignalR failed to load. $.hubConnection is not defined.');
+                console.log('jQuery version:', $.fn.jquery);
+                console.log('SignalR available:', typeof $.signalR !== 'undefined');
+            } else {
+                console.log('SignalR loaded successfully. $.hubConnection is available.');
+            }
+        });
+    </script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .step {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+            border-right: 4px solid #007bff;
+        }
+        .step-title {
+            font-weight: bold;
+            color: #007bff;
+            margin-bottom: 10px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            margin-top: 10px;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        .message-area {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .message {
+            padding: 8px;
+            margin: 5px 0;
+            border-radius: 3px;
+        }
+        .message.system {
+            background: #e7f3ff;
+            color: #004085;
+        }
+        .message.user {
+            background: #fff3cd;
+            color: #856404;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>اتصال به SignalR با احراز هویت</h1>
+        
+        <div class="step">
+            <div class="step-title">مرحله 1: دریافت JWT Token</div>
+            <button id="btnGetToken">دریافت Token</button>
+            <div id="tokenStatus"></div>
+        </div>
+
+        <div class="step">
+            <div class="step-title">مرحله 2: دریافت OTP</div>
+            <button id="btnGetOtp" disabled>دریافت OTP</button>
+            <div id="otpStatus"></div>
+        </div>
+
+        <div class="step">
+            <div class="step-title">مرحله 3: اتصال به Hub</div>
+            <button id="btnConnect" disabled>اتصال به Hub</button>
+            <div id="connectionStatus"></div>
+        </div>
+
+        <div class="step">
+            <div class="step-title">ارسال پیام</div>
+            <input type="text" id="messageInput" placeholder="پیام خود را وارد کنید..." disabled>
+            <button id="btnSendMessage" disabled>ارسال پیام</button>
+        </div>
+
+        <div class="message-area" id="messages"></div>
+    </div>
+
+    <script>
+        let jwtToken = null;
+        let otp = null;
+        let connection = null;
+        let hub = null;
+
+        // Step 1: Get JWT Token
+        $('#btnGetToken').click(function() {
+            $.ajax({
+                url: '/api/token',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({
+                    username: 'test',
+                    password: 'test'
+                }),
+                success: function(response) {
+                    jwtToken = response.token;
+                    $('#tokenStatus').html('<div class="status success">Token دریافت شد: ' + response.token.substring(0, 50) + '...</div>');
+                    $('#btnGetOtp').prop('disabled', false);
+                    addMessage('سیستم', 'Token با موفقیت دریافت شد');
+                },
+                error: function(xhr) {
+                    $('#tokenStatus').html('<div class="status error">خطا در دریافت Token: ' + xhr.responseText + '</div>');
+                    addMessage('سیستم', 'خطا در دریافت Token');
+                }
+            });
+        });
+
+        // Step 2: Get OTP
+        $('#btnGetOtp').click(function() {
+            if (!jwtToken) {
+                $('#otpStatus').html('<div class="status error">ابتدا Token را دریافت کنید</div>');
+                return;
+            }
+
+            $.ajax({
+                url: '/api/getotp',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({
+                    token: jwtToken
+                }),
+                success: function(response) {
+                    otp = response.otp;
+                    $('#otpStatus').html('<div class="status success">OTP دریافت شد: ' + otp + '</div>');
+                    $('#btnConnect').prop('disabled', false);
+                    addMessage('سیستم', 'OTP با موفقیت دریافت شد: ' + otp);
+                },
+                error: function(xhr) {
+                    $('#otpStatus').html('<div class="status error">خطا در دریافت OTP: ' + xhr.responseText + '</div>');
+                    addMessage('سیستم', 'خطا در دریافت OTP');
+                }
+            });
+        });
+
+        // Step 3: Connect to Hub
+        $('#btnConnect').click(function() {
+            if (!otp) {
+                $('#connectionStatus').html('<div class="status error">ابتدا OTP را دریافت کنید</div>');
+                return;
+            }
+
+            // Create SignalR connection with OTP in query string
+            try {
+                // Check if $.hubConnection is available
+                if (typeof $.hubConnection === 'undefined') {
+                    throw new Error('$.hubConnection is not defined. SignalR may not be loaded correctly. Please refresh the page.');
+                }
+                
+                // Create hub connection manually
+                connection = $.hubConnection('/signalr');
+                connection.qs = { otp: otp };
+                
+                // Create hub proxy manually (ChatHub -> chatHub in camelCase)
+                hub = connection.createHubProxy('chatHub');
+                
+                if (!hub) {
+                    throw new Error('Failed to create hub proxy');
+                }
+            } catch (error) {
+                $('#connectionStatus').html('<div class="status error">خطا در ایجاد اتصال: ' + error.message + '</div>');
+                addMessage('سیستم', 'خطا در ایجاد اتصال: ' + error.message);
+                console.error('Connection error:', error);
+                return;
+            }
+
+            // Hub event handlers
+            hub.on('userConnected', function(username) {
+                addMessage('سیستم', 'کاربر ' + username + ' متصل شد');
+            });
+
+            hub.on('userDisconnected', function(username) {
+                addMessage('سیستم', 'کاربر ' + username + ' قطع شد');
+            });
+
+            hub.on('broadcastMessage', function(username, message) {
+                addMessage(username, message);
+            });
+
+            // Connection event handlers
+            connection.start()
+                .done(function() {
+                    $('#connectionStatus').html('<div class="status success">اتصال به Hub برقرار شد</div>');
+                    $('#messageInput').prop('disabled', false);
+                    $('#btnSendMessage').prop('disabled', false);
+                    addMessage('سیستم', 'اتصال به Hub با موفقیت برقرار شد');
+                })
+                .fail(function(error) {
+                    $('#connectionStatus').html('<div class="status error">خطا در اتصال: ' + error + '</div>');
+                    addMessage('سیستم', 'خطا در اتصال به Hub: ' + error);
+                });
+        });
+
+        // Send message
+        $('#btnSendMessage').click(function() {
+            var message = $('#messageInput').val();
+            if (message && hub && connection && connection.state === $.signalR.connectionState.connected) {
+                hub.invoke('sendMessage', message);
+                $('#messageInput').val('');
+            }
+        });
+
+        // Enter key to send message
+        $('#messageInput').keypress(function(e) {
+            if (e.which === 13) {
+                $('#btnSendMessage').click();
+            }
+        });
+
+        function addMessage(sender, message) {
+            var messageClass = sender === 'سیستم' ? 'system' : 'user';
+            var html = '<div class="message ' + messageClass + '"><strong>' + sender + ':</strong> ' + message + '</div>';
+            $('#messages').append(html);
+            $('#messages').scrollTop($('#messages')[0].scrollHeight);
+        }
+    </script>
+</body>
+</html>
+
